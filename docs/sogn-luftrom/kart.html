@@ -107,6 +107,7 @@ dialog form{text-align:right;margin-top:10px}
         <svg width="26" height="16"><rect x="2" y="2" width="22" height="12" fill="none" stroke="#ff9800" stroke-width="2.5"/></svg><span>Nær: under <span id="nearTxt"></span> til IFR-høyde</span>
         <svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#17212b" stroke-width="6"/><line x1="1" y1="5" x2="25" y2="5" stroke="#1e88e5" stroke-width="3.5"/></svg><span>IFR, laveste publiserte høyde</span>
         <svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#3d4a57" stroke-width="2.5" stroke-dasharray="5 4"/></svg><span>IFR-stigning uten fast høyde</span>
+        <svg width="26" height="10"><line x1="0" y1="5" x2="26" y2="5" stroke="#fff" stroke-width="6"/><line x1="0" y1="5" x2="26" y2="5" stroke="#111" stroke-width="3" stroke-dasharray="9 5"/></svg><span>Grense mellom TIA-parter</span>
       </div>
       <hr>
       <details id="more"><summary>Flere valg</summary><div class="in">
@@ -236,9 +237,10 @@ function rebuild() {
   if (on('t-air')) D.airspace.forEach(f => {
     const p = f.properties, k = p.kind;
     if ((k === 'tiz' && !on('t-tiz')) || (k === 'neighbour' && (!on('t-nb') || p.name.startsWith('Polaris')))) return;
-    const style = k === 'tia' ? {color:'#1f3a5f', weight:2.5, fillColor:'#1f3a5f', fillOpacity:0.03}
+    const style = k === 'tia' ? {color:'#111', weight:3, dashArray:'12 7', lineCap:'butt', fillColor:'#1f3a5f', fillOpacity:0.03}
       : k === 'tiz' ? {color:'#0f6e6e', weight:2, dashArray:'2 5', fillOpacity:0}
       : {color:'#74818d', weight:1, dashArray:'6 4', fillOpacity:0};
+    if (k === 'tia') f.rings.forEach(r => L.polygon(r, {renderer:cvAir, interactive:false, fill:false, color:'#fff', weight:6, opacity:0.9}).addTo(G));
     f.rings.forEach(r => L.polygon(r, {...style, renderer:cvAir, interactive:false}).addTo(G));
   });
   if (on('t-msa')) D.msa.forEach(m => { if (S.ad[m.airport]) L.polygon(m.c, {renderer:cvAir, interactive:false, color:'#4a5866', weight:1, dashArray:'3 4', fillColor:m.alt ? color(m.alt) : '#999', fillOpacity:0.1}).addTo(G); });
@@ -253,7 +255,7 @@ function rebuild() {
   if (ifrOn) [...D.lines].sort((a, b) => (a.hot - b.hot) || (a.climb - b.climb) || ((b.alt ?? 0) - (a.alt ?? 0))).forEach(l => {
     if (!lineShown(l)) return;
     const click = e => { L.DomEvent.stop(e); show({line:l, at:e.latlng}); };
-    const dim = conf && !l.hot, neutral = l.climb && (l.kind !== 'sid' || l.alt == null), o = {renderer:cvIfr, interactive:false};
+    const dim = false, neutral = l.climb && (l.kind !== 'sid' || l.alt == null), o = {renderer:cvIfr, interactive:false};
     if (neutral) L.polyline(l.c, {renderer:cvIfr, color:'#3d4a57', weight:dim ? 1.5 : 2.5, opacity:dim ? 0.45 : 1, dashArray:'7 6'}).on('click', click).addTo(G);
     else if (dim) L.polyline(l.c, {renderer:cvIfr, color:color(l.kind === 'approach_final' ? l.from_alt : l.alt), weight:2, opacity:0.5}).on('click', click).addTo(G);
     else if (l.kind === 'approach_final' && l.grad) {
@@ -268,7 +270,7 @@ function rebuild() {
   });
   if (ifrOn && S.kind.venting) D.holds.forEach(h => {
     if (!S.ad[h.airport]) return;
-    const dim = conf && !h.hot;
+    const dim = false;
     if (!dim) L.polygon(h.c, {renderer:cvIfr, color:'#17212b', weight:5.5, fill:false, interactive:false}).addTo(G);
     L.polygon(h.c, {renderer:cvIfr, color:color(h.alt), weight:dim ? 1.5 : 3, opacity:dim ? 0.55 : 1, fillColor:color(h.alt), fillOpacity:dim ? 0.05 : 0.15}).on('click', e => { L.DomEvent.stop(e); show({hold:h, at:e.latlng}); }).addTo(G);
   });
@@ -297,12 +299,12 @@ function labels() {
   if (!ifrOn) return;
   const todo = [], seen = new Set();
   if (z >= 9.25) D.lines.forEach(l => {
-    if (!lineShown(l) || (conf && !l.hot) || (l.climb && (l.kind !== 'sid' || l.alt == null)) || (l.len < 3 && z < 10.5)) return;
+    if (!lineShown(l) || (l.climb && (l.kind !== 'sid' || l.alt == null)) || (l.len < 3 && z < 10.5)) return;
     const txt = l.fl ? 'FL ' + l.fl : l.kind === 'approach_final' ? ftShort(l.from_alt) + ' ↘ ' + ftShort(l.to_alt) : ftShort(l.alt);
     const key = txt + '@' + l.mid.map(v => v.toFixed(2)).join(',');
     if (!seen.has(key)) { seen.add(key); todo.push([l.mid, txt, l.alt ?? 0]); }
   });
-  if (z >= 9.5 && S.kind.venting) D.holds.forEach(h => { if (S.ad[h.airport] && !(conf && !h.hot)) todo.push([h.at, ftShort(h.alt), h.alt]); });
+  if (z >= 9.5 && S.kind.venting) D.holds.forEach(h => { if (S.ad[h.airport]) todo.push([h.at, ftShort(h.alt), h.alt]); });
   todo.sort((a, b) => a[2] - b[2]).forEach(([at, txt]) => { if (free(at, txt)) label(at, txt, 'alt'); });
   if (on('t-fix')) D.fixes.forEach(f => {
     if (!f.airports.some(a => S.ad[a]) || /^RW/.test(f.name)) return;
